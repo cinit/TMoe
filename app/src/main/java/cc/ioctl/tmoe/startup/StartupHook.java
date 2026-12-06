@@ -51,6 +51,21 @@ public class StartupHook {
         } catch (ClassNotFoundException ignored) {
         }
         if (applicationClass == null) {
+            // R8-obfuscated official builds: the ApplicationLoader class is renamed
+            // and the manifest Application is org.telegram.messenger.ApplicationLoaderImpl
+            String mapped = cc.ioctl.tmoe.util.deobf.TgDeobf.mapClass("org.telegram.messenger.ApplicationLoader");
+            try {
+                applicationClass = rtLoader.loadClass(mapped);
+            } catch (ClassNotFoundException ignored) {
+            }
+        }
+        if (applicationClass == null) {
+            try {
+                applicationClass = rtLoader.loadClass("org.telegram.messenger.ApplicationLoaderImpl");
+            } catch (ClassNotFoundException ignored) {
+            }
+        }
+        if (applicationClass == null) {
             try {
                 applicationClass = rtLoader.loadClass("org.thunderdog.challegram.BaseApplication");
             } catch (ClassNotFoundException ignored) {

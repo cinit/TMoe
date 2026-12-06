@@ -17,6 +17,7 @@ import cc.ioctl.tmoe.util.HostInfo;
 import cc.ioctl.tmoe.util.Initiator;
 import cc.ioctl.tmoe.util.Reflex;
 import cc.ioctl.tmoe.util.Utils;
+import cc.ioctl.tmoe.util.deobf.TgDeobf;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 
@@ -31,7 +32,6 @@ public class SettingEntryHook implements Initializable, ProfileActivityRowHook.C
     private static final int SETTINGS_ACTIVITY_LANGUAGE_ITEM_ID = 10;
     private static final int SETTINGS_ACTIVITY_ICON_COLOR_TOP = 0xFFB07AF5;
     private static final int SETTINGS_ACTIVITY_ICON_COLOR_BOTTOM = 0xFF8C57E8;
-    private static Method sSettingsCellFactoryMethod = null;
     private static boolean sSettingsActivityHooked = false;
 
     private boolean mInitialized = false;
@@ -128,23 +128,43 @@ public class SettingEntryHook implements Initializable, ProfileActivityRowHook.C
                 Utils.loge("unable to find SettingsActivity$SettingCell$Factory");
                 return;
             }
-            sSettingsCellFactoryMethod = kSettingCellFactory.getDeclaredMethod(
-                    "of",
-                    int.class, int.class, int.class, int.class, CharSequence.class, CharSequence.class, CharSequence.class
-            );
-            sSettingsCellFactoryMethod.setAccessible(true);
 
+            // Telegram >= 13.x: fillItems(ArrayList) [1 arg]; older: fillItems(ArrayList, UniversalAdapter)
+            String fillItemsName = TgDeobf.mn("org.telegram.ui.SettingsActivity", "fillItems");
             Method fillItems = null;
-            Method onClick = null;
             for (Method m : kSettingsActivity.getDeclaredMethods()) {
-                if (fillItems == null && "fillItems".equals(m.getName())
-                        && m.getParameterTypes().length == 2
+                if (fillItems == null && fillItemsName.equals(m.getName())
+                        && (m.getParameterTypes().length == 1 || m.getParameterTypes().length == 2)
                         && ArrayList.class.isAssignableFrom(m.getParameterTypes()[0])) {
                     fillItems = m;
-                } else if (onClick == null && "onClick".equals(m.getName())
-                        && m.getParameterTypes().length == 5) {
-                    onClick = m;
                 }
+            }
+            // Click handler shapes by build: R8-pruned onClick(UItem); source
+            // onClick(UItem,View,int,float,float); older builds onClick 5 params
+            // starting with (int/UItem,...). Prefer the most specific match.
+            String onClickName = TgDeobf.mn("org.telegram.ui.SettingsActivity", "onClick");
+            Method onClick = null;
+            Method onClickFallback = null;
+            for (Method m : kSettingsActivity.getDeclaredMethods()) {
+                if (!onClickName.equals(m.getName())) {
+                    continue;
+                }
+                Class<?>[] paramTypes = m.getParameterTypes();
+                if (paramTypes.length == 1) {
+                    onClick = m; // (UItem)V — R8-pruned, this is the real dispatcher
+                    break;
+                } else if (paramTypes.length == 2 && m.getReturnType() == boolean.class) {
+                    if (onClickFallback == null) {
+                        onClickFallback = m;
+                    }
+                } else if (paramTypes.length == 5) {
+                    if (onClickFallback == null) {
+                        onClickFallback = m;
+                    }
+                }
+            }
+            if (onClick == null) {
+                onClick = onClickFallback;
             }
             if (fillItems == null || onClick == null) {
                 Utils.loge("unable to find SettingsActivity#fillItems or #onClick");
@@ -190,22 +210,37 @@ public class SettingEntryHook implements Initializable, ProfileActivityRowHook.C
     }
 
     private static Object createSettingsActivityItem() {
-        if (sSettingsCellFactoryMethod == null) {
-            return null;
-        }
         try {
+            Class<?> kUItem = Initiator.load("org.telegram.ui.Components.UItem");
+            Class<?> kFactory = Initiator.load("org.telegram.ui.SettingsActivity$SettingCell$Factory");
+            if (kUItem == null || kFactory == null) {
+                Utils.loge("unable to find UItem or SettingCell$Factory");
+                return null;
+            }
+            // make sure the factory's static setup() has run (getFactory throws otherwise).
+            // fillItems itself already created SettingCell rows at this point, so this is
+            // a no-op in practice, but force initialization anyway to be safe.
+            Class.forName(kFactory.getName(), true, kFactory.getClassLoader());
             Parasitics.injectModuleResources(HostInfo.getApplication().getResources());
             String text = LocaleController.getString("TMoeSettings", R.string.TMoeSettings);
-            return sSettingsCellFactoryMethod.invoke(
-                    null,
-                    TMOE_SETTINGS_ITEM_ID,
-                    SETTINGS_ACTIVITY_ICON_COLOR_TOP,
-                    SETTINGS_ACTIVITY_ICON_COLOR_BOTTOM,
-                    R.drawable.ic_setting_hex_outline_24,
-                    text,
-                    null,
-                    null
-            );
+            Object item = Reflex.invokeStatic(kUItem,
+                    TgDeobf.mn("org.telegram.ui.Components.UItem", "ofFactory"),
+                    kFactory, Class.class, kUItem);
+            // mirror SettingsActivity.SettingCell.Factory.of(id, colorTop, colorBottom, icon, title, null, null)
+            Reflex.setInstanceObject(item, TgDeobf.fn("org.telegram.ui.Components.UItem", "id"),
+                    int.class, TMOE_SETTINGS_ITEM_ID);
+            Reflex.setInstanceObject(item, TgDeobf.fn("org.telegram.ui.Components.UItem", "iconResId"),
+                    int.class, R.drawable.ic_setting_hex_outline_24);
+            Reflex.setInstanceObject(item, TgDeobf.fn("org.telegram.ui.Components.UItem", "text"),
+                    CharSequence.class, text);
+            Reflex.setInstanceObject(item, TgDeobf.fn("org.telegram.ui.Components.UItem", "subtext"),
+                    CharSequence.class, null);
+            Reflex.setInstanceObject(item, TgDeobf.fn("org.telegram.ui.Components.UItem", "textValue"),
+                    CharSequence.class, null);
+            Reflex.setInstanceObject(item, TgDeobf.fn("org.telegram.ui.Components.UItem", "longValue"),
+                    long.class, ((long) SETTINGS_ACTIVITY_ICON_COLOR_BOTTOM << 32)
+                            | (SETTINGS_ACTIVITY_ICON_COLOR_TOP & 0xFFFFFFFFL));
+            return item;
         } catch (Throwable e) {
             Utils.loge(e);
             return null;
@@ -231,7 +266,8 @@ public class SettingEntryHook implements Initializable, ProfileActivityRowHook.C
     }
 
     private static int getSettingsActivityItemId(Object item) {
-        Object id = item == null ? null : Reflex.getInstanceObjectOrNull(item, "id");
+        Object id = item == null ? null
+                : Reflex.getInstanceObjectOrNull(item, TgDeobf.fn("org.telegram.ui.Components.UItem", "id"));
         return id instanceof Number ? ((Number) id).intValue() : Integer.MIN_VALUE;
     }
 }
