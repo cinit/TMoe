@@ -192,8 +192,27 @@ public class ProxyFragmentRttiHandler {
                                 boolean.class, boolean.class, boolean.class, boolean.class, View.class)
                         .invoke(parentLayout, fragment, removeLast, forceWithoutAnimation, check, preview, menu));
             } catch (ReflectiveOperationException e2) {
-                Utils.loge(e1);
-                return false;
+                // Telegram >= 13.x: ActionBarLayout.presentFragment(NavigationParams)Z.
+                // NavigationParams has a (BaseFragment) constructor; all option
+                // booleans (removeLast/preview/...) default to false, which matches
+                // the only call pattern TMoe uses (removeLast=false, no preview/menu).
+                // Note: parentLayout's declared type is the INavigationLayout interface,
+                // while presentFragment(NavigationParams) is declared on the concrete
+                // ActionBarLayout class, so look the method up there.
+                try {
+                    Class<?> navParamsClass = Initiator.loadClass(
+                            cc.ioctl.tmoe.util.deobf.TgDeobf.mapClass("org.telegram.ui.ActionBar.NavigationParams"));
+                    java.lang.reflect.Constructor<?> ctor = navParamsClass.getConstructor(sHostBaseFragmentClass);
+                    Object params = ctor.newInstance(fragment);
+                    Class<?> actionBarLayoutClass = Initiator.loadClass("org.telegram.ui.ActionBar.ActionBarLayout");
+                    String presentName = cc.ioctl.tmoe.util.deobf.TgDeobf.mn(
+                            "org.telegram.ui.ActionBar.ActionBarLayout", "presentFragment");
+                    return (Boolean) actionBarLayoutClass.getMethod(presentName, navParamsClass)
+                            .invoke(parentLayout, params);
+                } catch (ReflectiveOperationException e3) {
+                    Utils.loge(e1);
+                    return false;
+                }
             }
         }
     }

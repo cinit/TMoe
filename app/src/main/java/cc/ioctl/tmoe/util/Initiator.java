@@ -3,6 +3,9 @@ package cc.ioctl.tmoe.util;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import cc.ioctl.tmoe.util.deobf.DeobfClassLoader;
+import cc.ioctl.tmoe.util.deobf.TgDeobf;
+
 /**
  * Host class reference.
  */
@@ -15,7 +18,8 @@ public class Initiator {
     }
 
     public static void initWithHostClassLoader(ClassLoader classLoader) {
-        sHostClassLoader = classLoader;
+        TgDeobf.init(classLoader);
+        sHostClassLoader = new DeobfClassLoader(classLoader);
         sPluginParentClassLoader = Initiator.class.getClassLoader();
     }
 

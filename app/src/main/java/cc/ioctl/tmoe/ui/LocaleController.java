@@ -15,6 +15,7 @@ import cc.ioctl.tmoe.util.HostInfo;
 import cc.ioctl.tmoe.util.Initiator;
 import cc.ioctl.tmoe.util.Reflex;
 import cc.ioctl.tmoe.util.Utils;
+import cc.ioctl.tmoe.util.deobf.TgDeobf;
 
 public class LocaleController {
     private LocaleController() {
@@ -57,6 +58,21 @@ public class LocaleController {
                     return value;
                 }
             } catch (Exception ignored) {
+            }
+            // Telegram >= 12.10 obfuscated builds: getString(String,String,int) was removed,
+            // resolve the renamed static getString(String) through the deobf map instead.
+            String mapped = TgDeobf.mn("org.telegram.messenger.LocaleController", "getString(String)");
+            if (!mapped.equals("getString(String)")) {
+                try {
+                    java.lang.reflect.Method m = kLocaleController.getDeclaredMethod(mapped, String.class);
+                    m.setAccessible(true);
+                    String value = (String) m.invoke(null, key);
+                    // the host returns the key itself when no translation exists
+                    if (value != null && !value.equals(key)) {
+                        return value;
+                    }
+                } catch (Exception ignored) {
+                }
             }
         }
         // Nullgram 12.10.4+ resolves strings from a hash-based Localization asset and no longer

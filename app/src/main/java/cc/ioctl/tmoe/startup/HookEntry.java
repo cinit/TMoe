@@ -1,10 +1,13 @@
 package cc.ioctl.tmoe.startup;
 
 import com.github.kyuubiran.ezxhelper.init.EzXHelperInit;
+import com.github.kyuubiran.ezxhelper.init.InitFields;
 
 import java.util.List;
 
 import cc.ioctl.tmoe.R;
+import cc.ioctl.tmoe.util.deobf.DeobfClassLoader;
+import cc.ioctl.tmoe.util.deobf.TgDeobf;
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.IXposedHookZygoteInit;
 import de.robv.android.xposed.XposedBridge;
@@ -64,9 +67,22 @@ public class HookEntry implements IXposedHookLoadPackage, IXposedHookZygoteInit 
             HybridClassLoader.setObfuscatedXposedApiPackage(pkgName);
         }
         if (TELEGRAM_CLIENT_PACKAGE_NAME_LIST.contains(packageName)) {
+            // detect R8-obfuscated official builds and load the deobf map early,
+            // so that host classes resolve by their original names everywhere
+            TgDeobf.init(lpparam.classLoader);
             StartupHook.INSTANCE.doInit(lpparam.classLoader);
             EzXHelperInit.INSTANCE.initHandleLoadPackage(lpparam);
             EzXHelperInit.INSTANCE.setLogTag("TMoe");
+            // make every ezxhelper loadClass() go through the deobf-aware loader.
+            // InitFields.ezXClassLoader has an internal setter (name-mangled), use reflection.
+            try {
+                InitFields.INSTANCE.getClass()
+                        .getMethod("setEzXClassLoader$EzXHelper_release", ClassLoader.class)
+                        .invoke(InitFields.INSTANCE, new DeobfClassLoader(lpparam.classLoader));
+            } catch (Throwable t) {
+                XposedBridge.log("TMoe: failed to install DeobfClassLoader for ezxhelper");
+                XposedBridge.log(t);
+            }
         }
     }
 
