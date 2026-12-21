@@ -52,11 +52,16 @@ public class LocaleController {
         Class<?> kLocaleController = Initiator.load("org.telegram.messenger.LocaleController");
         if (kLocaleController != null) {
             try {
-                return (String) Reflex.invokeStatic(kLocaleController, "getString", key, fallback, res, String.class, String.class, int.class, String.class);
+                String value = (String) Reflex.invokeStatic(kLocaleController, "getString", key, fallback, res, String.class, String.class, int.class, String.class);
+                if (value != null && !isLocalizationError(value)) {
+                    return value;
+                }
             } catch (Exception ignored) {
             }
         }
-        // unable to load LocaleController
+        // Nullgram 12.10.4+ resolves strings from a hash-based Localization asset and no longer
+        // falls back to ApplicationLoader.applicationContext.getString(res), so resolve TMoe's
+        // injected resources ourselves when the host cannot find the string.
         if (fallback != null) {
             return fallback;
         }
@@ -75,6 +80,10 @@ public class LocaleController {
         }
         // fallback to key
         return "LC_ERR:" + key;
+    }
+
+    private static boolean isLocalizationError(@NonNull String value) {
+        return value.startsWith("LOC_ERR:") || value.startsWith("LOC_ERR ") || value.startsWith("LC_ERR:");
     }
 
     public static String formatString(@NonNull String key, int res, Object... args) {

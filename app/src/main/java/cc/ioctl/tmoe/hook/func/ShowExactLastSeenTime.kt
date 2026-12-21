@@ -27,7 +27,9 @@ object ShowExactLastSeenTime : CommonDynamicHook() {
             val strYesterdayAtFormatted = LocaleController.getString("YesterdayAtFormatted")
             val strLastSeenDateFormatted = LocaleController.getString("LastSeenDateFormatted")
             val hasLocError =
-                strLastSeenFormatted.contains("LC_ERR") || strYesterdayAtFormatted.contains("LC_ERR") || strLastSeenDateFormatted.contains("LC_ERR")
+                strLastSeenFormatted.contains("LC_ERR") || strLastSeenFormatted.contains("LOC_ERR") ||
+                    strYesterdayAtFormatted.contains("LC_ERR") || strYesterdayAtFormatted.contains("LOC_ERR") ||
+                    strLastSeenDateFormatted.contains("LC_ERR") || strLastSeenDateFormatted.contains("LOC_ERR")
             it.result = when {
                 hasLocError -> mFormatterDateTime.format(timeMillis)  // sigh...
                 isToday(timeMillis) -> strLastSeenFormatted.format(mFormatterTime.format(timeMillis))
