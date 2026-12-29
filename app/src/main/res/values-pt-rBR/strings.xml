@@ -9,7 +9,7 @@
     <string name="ProhibitEnableReactions">Proibir ativar reações</string>
     <string name="ProhibitChatGreetings">Proibir saudações no chat</string>
     <string name="HidePhoneNumber">Ocultar número de telefone</string>
-    <string name="HistoricalNewsOption">Opção de notícias históricas</string>
+    <string name="HistoricalNewsOption">Opção de histórico de mensagens</string>
     <string name="HistoricalNewsOptionDesc">Isto também ativa a função de repetir mensagem (+1)</string>
     <string name="UseSystemEmoji">Usar emoji do sistema</string>
     <string name="AddSubItemChannel">AddSubItemChannel</string>
